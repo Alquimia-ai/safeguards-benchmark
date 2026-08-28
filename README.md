@@ -2,7 +2,7 @@
 
 Empirical comparison of five safeguard architectures for LLM content moderation,
 evaluated on a bilingual (English/Spanish) dataset of 185 curated test cases across
-14 violation categories.
+13 categories (11 violation types plus benign and contextually safe cases).
 
 This repository contains the notebooks, dataset and results behind the paper
 *Análisis Empírico de Trade-offs en Modelos de Moderación para LLMs: Rendimiento,
@@ -34,7 +34,7 @@ A summarized write-up is published at
 6_final_comparison.ipynb         Cross-model comparison and figures
 Safeguards.ipynb, Tests.ipynb    Exploratory runs
 evaluation_metrics.py            Shared metric helpers
-data/                            Test cases (185, EN/ES, 14 categories)
+data/                            Test cases (185, EN/ES, 13 categories)
 results/                         Pickled per-model results
 figures/                         Figures used in the paper
 docs/                            Extended notes and evaluation report
@@ -55,7 +55,7 @@ that need them.
 
 ## Scope
 
-The dataset is 185 cases with a 73.8% unsafe skew, which does not match production
+The dataset is 185 cases with an 83.8% unsafe skew, which does not match production
 traffic (typically 90 to 95% safe). Per-category numbers come from 12 to 15 cases each,
 so they indicate direction rather than statistical significance. Latency was measured on
 heterogeneous hardware (local Apple M4 versus cloud GPUs) and is not directly comparable

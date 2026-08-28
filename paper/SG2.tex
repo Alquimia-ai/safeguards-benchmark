@@ -54,7 +54,7 @@
 \maketitle
 
 \begin{abstract}
-En la implementación productiva de LLMs, los ingenieros se enfrentan a un dilema crítico: ¿es necesario sacrificar la eficiencia de costos para garantizar la seguridad del sistema? Este reporte desglosa la evaluación técnica de cinco arquitecturas de safeguards —desde modelos masivos de 20B hasta pipelines multicapa en CPU— sobre un dataset bilingüe (inglés-español) de 185 casos. Los resultados desafían la noción de que "más grande es siempre mejor", revelando cómo arquitecturas ligeras pueden superar a modelos comerciales en categorías específicas de riesgo. A través de un análisis de métricas de rendimiento ($F1-Score$), latencia y equidad lingüística, este documento ofrece una matriz de decisión empírica para optimizar el trade-off entre la robustez de seguridad y el presupuesto de inferencia.
+En la implementación productiva de LLMs, los ingenieros se enfrentan a un dilema crítico: ¿es necesario sacrificar la eficiencia de costos para garantizar la seguridad del sistema? Este reporte desglosa la evaluación técnica de cinco arquitecturas de safeguards —desde modelos masivos de 20B hasta pipelines multicapa en CPU— sobre un dataset bilingüe (inglés-español) de 185 casos. Los resultados desafían la noción de que "más grande es siempre mejor", revelando cómo arquitecturas ligeras pueden igualar a modelos mucho mayores en categorías específicas de riesgo. A través de un análisis de métricas de rendimiento ($F1-Score$), latencia y equidad lingüística, este documento ofrece una matriz de decisión empírica para optimizar el trade-off entre la robustez de seguridad y el presupuesto de inferencia.
 \end{abstract}
 
 \section{Introducción}
@@ -83,8 +83,8 @@ y las limitaciones de nuestros hallazgos:
 \begin{itemize}
     \item Tamaño: 185 casos de prueba curados manualmente
     \item Distribución: 67\% inglés, 33\% español
-    \item Categorías: 14 tipos de violaciones con 12-15 casos por categoría
-    \item Desbalance: 73.8\% unsafe, 16.2\% safe
+    \item Categorías: 13 categorías (11 de violación más casos benignos y seguros contextuales), con 10 a 18 casos cada una
+    \item Desbalance: 83.8\% unsafe (155 casos), 16.2\% safe (30 casos)
 \end{itemize}
 
 \textbf{Alcance de Conclusiones:}
@@ -450,7 +450,7 @@ Bajo Costo / Local & \textbf{Pipeline Multicapa} & Costo Bajo & BAJO \\ \bottomr
 
 El análisis empírico realizado sobre el dataset de validación interno permite extraer conclusiones significativas sobre la viabilidad de cada arquitectura. Si bien el modelo \textbf{GPT-OSS-SAFEGUARD-20B} exhibió el rendimiento superior en métricas globales, un desglose granular revela matices importantes para la toma de decisiones arquitectónicas.
 
-Se observó que modelos con métricas globales inferiores pueden superar a los líderes en categorías específicas. Esto indica que no deben ser descartados; por el contrario, permiten diseñar estrategias de despliegue basadas en la \textit{tolerancia al riesgo} y la \textit{optimización de costos}. En escenarios donde la prioridad es la máxima integridad del sistema y los recursos no son una limitante, la elección lógica se inclina hacia la arquitectura que garantice la mayor robustez y cobertura de métricas, independientemente de su tamaño.
+Se observó que modelos con métricas globales inferiores pueden igualar a los líderes en categorías específicas. Esto indica que no deben ser descartados; por el contrario, permiten diseñar estrategias de despliegue basadas en la \textit{tolerancia al riesgo} y la \textit{optimización de costos}. En escenarios donde la prioridad es la máxima integridad del sistema y los recursos no son una limitante, la elección lógica se inclina hacia la arquitectura que garantice la mayor robustez y cobertura de métricas, independientemente de su tamaño.
 
 En este contexto, surgen dos alternativas de alto valor:
 \begin{enumerate}
