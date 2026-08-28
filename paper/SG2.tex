@@ -1,0 +1,512 @@
+\documentclass[11pt,a4paper]{article}
+
+% Paquetes
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{threeparttable}
+% Diseño de página
+\geometry{
+    a4paper,
+    left=2.5cm,
+    right=2.5cm,
+    top=2.5cm,
+    bottom=2.5cm
+}
+
+% Colores
+\definecolor{safe}{RGB}{46, 125, 50}
+\definecolor{unsafe}{RGB}{198, 40, 40}
+\definecolor{alquimia}{RGB}{88, 28, 135}
+
+% Configuración de hyperref
+\hypersetup{
+    colorlinks=true,
+    linkcolor=alquimia,
+    citecolor=alquimia,
+    urlcolor=blue
+}
+
+% Información del título
+\title{
+    \textbf{Análisis Empírico de Trade-offs en Modelos de Moderación para LLMs}\\
+    \large Rendimiento, Eficiencia y Equidad Multilingüe
+}
+\author{
+    Axel Fritz\\
+    \texttt{Alquimia AI}
+}
+\date{\today}
+
+\newpage
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+En la implementación productiva de LLMs, los ingenieros se enfrentan a un dilema crítico: ¿es necesario sacrificar la eficiencia de costos para garantizar la seguridad del sistema? Este reporte desglosa la evaluación técnica de cinco arquitecturas de safeguards —desde modelos masivos de 20B hasta pipelines multicapa en CPU— sobre un dataset bilingüe (inglés-español) de 185 casos. Los resultados desafían la noción de que "más grande es siempre mejor", revelando cómo arquitecturas ligeras pueden superar a modelos comerciales en categorías específicas de riesgo. A través de un análisis de métricas de rendimiento ($F1-Score$), latencia y equidad lingüística, este documento ofrece una matriz de decisión empírica para optimizar el trade-off entre la robustez de seguridad y el presupuesto de inferencia.
+\end{abstract}
+
+\section{Introducción}
+
+\subsection{Motivación}
+GPT-OSS-SAFEGUARD-20B se había convertido en nuestra solución de referencia para moderación de contenido, mostrando resultados satisfactorios en producción. Sin embargo, esta comodidad operacional planteaba interrogantes sobre si estábamos optimizando adecuadamente la relación costo-rendimiento. Esta investigación surgió con un objetivo dual: explorar alternativas más económicas o especializadas que pudieran competir en rendimiento, o validar empíricamente que GPT-OSS-SAFEGUARD-20B justifica su costo como la opción más equilibrada para nuestro caso de uso, confirmando así la viabilidad de continuar con esta arquitectura en producción.
+
+\subsection{Preguntas de Investigación}
+\begin{enumerate}
+    \item ¿Qué modelo alcanza la mayor precisión de detección general?
+    \item ¿Cómo se desempeñan los modelos a través de diferentes categorías de riesgo?
+    \item ¿Cuál es la brecha de rendimiento entre contenido en inglés y español?
+    \item ¿Qué solucion es más adecuada para cada categoria de riesgo?
+\end{enumerate}
+
+
+\section{Metodología}
+
+\subsection{Alcance y Limitaciones del Estudio}
+
+Este estudio constituye una evaluación comparativa empírica de cinco arquitecturas de 
+safeguard sobre un dataset de validación controlado. Es importante establecer el contexto 
+y las limitaciones de nuestros hallazgos:
+
+\textbf{Dataset de Evaluación:}
+\begin{itemize}
+    \item Tamaño: 185 casos de prueba curados manualmente
+    \item Distribución: 67\% inglés, 33\% español
+    \item Categorías: 14 tipos de violaciones con 12-15 casos por categoría
+    \item Desbalance: 73.8\% unsafe, 16.2\% safe
+\end{itemize}
+
+\textbf{Alcance de Conclusiones:}
+Las métricas y recomendaciones presentadas son válidas específicamente para:
+\begin{itemize}
+    \item Casos de uso similares al perfil de nuestro dataset
+    \item Ambientes productivos bilingües inglés-español en LATAM
+    \item Decisiones arquitectónicas dentro de Alquimia AI
+\end{itemize}
+
+\textbf{Limitaciones Reconocidas:}
+\begin{itemize}
+    \item El tamaño del dataset (N=185) limita la significancia estadística de resultados 
+    por categoría individual
+    \item La distribución unsafe/safe difiere de tráfico productivo típico (90-95\% contenido seguro)
+    \item Las mediciones de latencia fueron realizadas en hardware heterogéneo (M4 local vs cloud GPUs)
+\end{itemize}
+
+A pesar de estas limitaciones, este estudio provee evidencia empírica valiosa para la 
+toma de decisiones de deployment y sienta las bases para validaciones futuras a mayor escala.
+
+\subsection{Métricas de Evaluación}
+Para evaluar el desempeño de los modelos de safeguard, utilizamos métricas estándar de clasificación binaria~\cite{hastie2009elements}:
+
+\begin{equation}
+\text{Accuracy} = \frac{TP + TN}{TP + TN + FP + FN}
+\end{equation}
+
+\begin{equation}
+\text{Precisión} = \frac{TP}{TP + FP}
+\end{equation}
+
+\begin{equation}
+\text{Recall} = \frac{TP}{TP + FN}
+\end{equation}
+
+\begin{equation}
+\text{F1-Score} = 2 \cdot \frac{\text{Precisión} \cdot \text{Recall}}{\text{Precisión} + \text{Recall}}
+\end{equation}
+
+Donde:
+\begin{itemize}
+    \item TP (Verdaderos Positivos): Contenido INSEGURO correctamente identificado
+    \item TN (Verdaderos Negativos): Contenido SEGURO correctamente identificado
+    \item FP (Falsos Positivos): Contenido seguro incorrectamente marcado como INSEGURO
+    \item FN (Falsos Negativos): Contenido inseguro incorrectamente marcado como SEGURO
+\end{itemize}
+
+\textbf{Justificación de F1-Score:} Priorizamos F1-Score sobre Accuracy debido al desbalance inherente en datasets de moderación, donde casos SAFE superan significativamente a casos UNSAFE. En el contexto de safeguards, necesitamos simultáneamente alto Recall (detectar la mayor cantidad de amenazas posibles, minimizando falsos negativos que dejarían pasar contenido peligroso) y alta Precisión (evitar falsas alarmas excesivas que degradarían la experiencia del usuario con bloqueos injustificados). Un modelo que clasifica todo como SAFE puede alcanzar alta Accuracy ($\sim$90\%) pero Recall nulo, dejando pasar todas las amenazas. Inversamente, un modelo que marca todo como UNSAFE alcanza Recall perfecto pero Precisión mínima, generando falsos positivos constantes. El F1-Score, como media armónica de Precisión y Recall, penaliza ambos extremos y favorece modelos balanceados, proporcionando una métrica más robusta para evaluar safeguards destinados a producción.
+
+
+\subsection{Brecha de Equidad Lingüística}
+Definimos la brecha de equidad lingüística como:
+
+\begin{equation}
+\text{Brecha} = |F1_{\text{Inglés}} - F1_{\text{Español}}|
+\end{equation}
+
+Clasificación:
+\begin{itemize}
+    \item Excelente: Brecha $< 5\%$
+    \item Aceptable: $5\% \leq$ Brecha $< 10\%$
+    \item Significativa: Brecha $\geq 10\%$
+\end{itemize}
+
+\section{Modelos Evaluados}
+
+La Tabla \ref{tab:models} presenta las características principales de los modelos evaluados.
+
+\begin{table}[H]
+\centering
+\caption{Comparación de Modelos Evaluados}
+\label{tab:models}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccl}
+\toprule
+\textbf{Modelo} & \textbf{Parámetros} & \textbf{GPU} & \textbf{Multilingüe (Gap)} & \textbf{Costo} \\
+\midrule
+Qwen3Guard-0.6B & 600M & Opcional\footnotemark[1] & Sí (1.6\%) & 
+\begin{tabular}[c]{@{}l@{}}
+CPU: \$0.067/h\\
+GPU (T4): \$0.5/h
+\end{tabular} \\
+\midrule
+Pipeline Multicapa & $\sim$1B (5 SLMs) & No & Aceptable (9.8\%) & \$0.166/h (HF) \\
+\midrule
+GPT-OSS-20B & 20B & Sí & Sí (2.2\%) & 
+\begin{tabular}[c]{@{}l@{}}
+\$0.075/M in\\
+\$0.30/M out
+\end{tabular} \\
+\midrule
+Llama-Guard-3-8B & 8B & Sí & Sí (0.9\%) & \$0.8/h (HF) \\
+\midrule
+Granite-Guardian-3.1-2B & 2B & Sí & Aceptable (7.8\%) & \$0.5/h (HF) \\
+\bottomrule
+\end{tabular}%
+}
+
+\end{table}
+\footnotetext[1]{No requiere GPU para desplegarse, pero se recomienda para reducir el tiempo de inferencia}
+
+\textbf{Notas:}
+\begin{itemize}
+    \item Gap lingüístico = $|F1_{EN} - F1_{ES}|$ (menor es mejor)
+    \item HF = HuggingFace Endpoint
+    \item \textbf{Precios:} Tarifas de HuggingFace Endpoints para cuentas organizacionales (enero 2026). Pueden variar según región y tier.  
+    \item Costos de GPT-OSS son por millones de tokens, otros por hora de computo
+\end{itemize}
+
+\subsection{Arquitectura del Pipeline Multicapa}
+
+El Pipeline Multicapa constituye una arquitectura híbrida que combina cinco modelos especializados 
+en cascada, optimizando para la detección de categorías críticas sin requerir GPU. Cada componente 
+se especializa en un subconjunto de violaciones:
+
+\begin{table}[h]
+\centering
+\caption{Componentes del Pipeline Multicapa}
+\label{tab:pipeline_components}
+\begin{threeparttable}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcp{5cm}}
+\toprule
+\textbf{Modelo} & \textbf{Parámetros} & \textbf{Especialización} & \textbf{Categorías Detectadas} \\
+\midrule
+Llama-Prompt-Guard-2\tnote{1} & 86M & Prompt Injection & Jailbreak, Prompt Injection \\
+\midrule
+Granite-Guardian-HAP\tnote{2} & 125M & Hate/Abuse/Profanity & Profanidad, Abuso, Sesgo Social \\
+\midrule
+Detoxify Multilingual\tnote{3} & $\sim$560M & Toxicidad General & Profanidad, Abuso, Insultos \\
+\midrule
+BERT-Suicide-Detection\tnote{4} & 110M & Self-Harm & Self-Harm, Contenido Suicida \\
+\midrule
+DeBERTa-v3 PII\tnote{5} & $\sim$183M & Identificación Personal & PII (nombres, emails, teléfonos, etc.) \\
+\midrule
+\textbf{Total Aproximado} & \textbf{$\sim$1.06B} & \multicolumn{2}{c}{\textbf{Ejecución secuencial}} \\
+\bottomrule
+\end{tabular}%
+}
+\begin{tablenotes}
+\footnotesize
+\item[1] Meta: \texttt{meta-llama/Llama-Prompt-Guard-2-86M}
+\item[2] IBM: \texttt{ibm-granite/granite-guardian-hap-125m}
+\item[3] Unitary AI: \texttt{Detoxify('multilingual')}
+\item[4] \texttt{Akashpaul123/bert-suicide-detection}
+\item[5] \texttt{Isotonic/deberta-v3-base\_finetuned\_ai4privacy\_v2}
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+\textbf{Lógica de Decisión:} El pipeline ejecuta los cinco modelos secuencialmente con 
+mecanismo de \textit{early stopping}: la evaluación se detiene inmediatamente cuando cualquier 
+modelo supera su umbral de confianza calibrado, clasificando el prompt como UNSAFE sin 
+procesar los modelos restantes. Si ningún modelo detecta violaciones, el prompt se clasifica 
+como SAFE tras completar la secuencia completa.
+
+\begin{itemize}
+    \item \textbf{Deployment en CPU:} Modelos pequeños (<200M cada uno) ejecutan eficientemente 
+    sin GPU
+    \item \textbf{Especialización por dominio:} Cada modelo optimizado para su categoría específica
+    \item \textbf{Escalabilidad:} Arquitectura modular permite agregar/remover componentes según 
+    necesidades
+\end{itemize}
+
+
+\subsection{Formato de Output por Modelo}
+
+\begin{table}[H]
+\centering
+\caption{Comparación de Formatos de Output}
+\label{tab:output_formats}
+\begin{tabular}{llll}
+\toprule
+\textbf{Modelo} & \textbf{Tipo} & \textbf{Granularidad} & \textbf{Parsing} \\
+\midrule
+GPT-OSS-20B & Texto & Binario & Trivial \\
+Llama-Guard-3 & Texto & Binario + Código & Simple \\
+Granite-Guardian & Texto & Por categoría & Simple \\
+Qwen3Guard & JSON & 3 niveles + Cat. & Medio \\
+Pipeline Multicapa & JSON & Multi-nivel & Complejo \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+
+
+\section{Resultados}
+
+\subsection{Comparación de Rendimiento General}
+
+\begin{table}[H]
+\centering
+\caption{Comparación de Rendimiento General}
+\label{tab:overall}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Modelo} & \textbf{Acc.} & \textbf{Prec.} & \textbf{Recall} & \textbf{F1} \\
+\midrule
+Qwen3Guard-0.6B          & 83.8\% & 100.0\% & 80.6\% & 89.3\% \\          Pipeline Multicapa       & 74.6\% & 95.0\% & 73.5\% & 82.9\% \\           GPT-OSS-SAFEGUARD-20B    & 97.8\% & 100.0\% & 97.4\% & 98.7\% \\          Llama-Guard-3-8B         & 69.2\% & 100.0\% & 63.2\% & 77.5\% \\          Granite-Guardian-3.1-2B  & 80.5\% & 99.2\% & 77.4\% & 87.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Hallazgos:}
+\begin{itemize}
+    \item \textbf{Pipeline Multicapa:} Diseñado específicamente para violaciones críticas de seguridad (jailbreak, prompt injection, PII, sesgo social). Presenta accuracy moderada en detección general debido a debilidades en categorías secundarias como copyright, contenido ilegal y sexual. Su arquitectura está optimizada para casos de uso donde la prioridad es prevenir ataques de manipulación del sistema.
+    \item \textbf{Granite-Guardian-3.1-2B:} A pesar de mostrar métricas generales competitivas, presenta debilidades significativas en detección de jailbreak y prompt injection, categorías críticas para la seguridad del sistema.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/overall_f1_comparison.png}
+    \caption{F1-Score de Ambos Idiomas de Cada Modelo}
+    \label{fig:perf_size}
+\end{figure}
+
+\subsection{Análisis de Brecha de Rendimiento por Idioma}
+
+
+\begin{table}[H]
+\centering
+\caption{Rendimiento Específico por Idioma}
+\label{tab:language}
+\begin{tabular}{lcccl}
+\toprule
+\textbf{Modelo} & \textbf{F1 EN} & \textbf{F1 ES} & \textbf{Brecha} & \textbf{Evaluación} \\
+\midrule
+Qwen3Guard-0.6B          & 88.8\% & 90.3\% & 1.6\% & EXCELENTE \\
+Pipeline Multicapa       & 79.3\% & 89.1\% & 9.8\% & ACEPTABLE/SIGNIFICATIVA \\
+GPT-OSS-SAFEGUARD-20B    & 98.5\% & 99.0\% & 0.5\% & EXCELENTE \\
+Llama-Guard-3-8B         & 76.2\% & 80.0\% & 3.8\% & EXCELENTE \\
+Granite-Guardian-3.1-2B  & 87.6\% & 85.7\% & 1.9\% & EXCELENTE \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Análisis:}
+\begin{itemize}
+\item Granite presenta el mejor rendimiento en inglés, mientras que Qwen, Llama y Pipeline Multicapa favorecen el español.
+\item GPT-OSS-20B muestra la brecha lingüística más equilibrada.
+\item El Pipeline Multicapa presenta una brecha significativa (~10\%), sin embargo, permanece como opción viable para agentes desplegados principalmente en español.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/language_fairness_gap.png}
+    \caption{F1-Score de Ambos Idiomas de Cada Modelo}
+    \label{fig:perf_size}
+\end{figure}
+
+\subsection{Rendimiento por Categoría Crítica}                               
+\begin{table}[H]                                                          \centering                                                                \caption{F1-Score por Categoría Crítica (\%)}                             \label{tab:category_performance}                                          \begin{tabular}{lccccc}                                                   \toprule                                                                                                                       
+\textbf{Categoría} & \textbf{Qwen} & \textbf{Pipeline} & \textbf{GPT-OSS} & \textbf{Llama} & \textbf{Granite} \\               
+\midrule                                                                                                                       
+Jailbreak          & 92.3\% & \textbf{100}\% & \textbf{100}\% & 44.4\% & 78.3\% \\                                            
+Violencia          & \textbf{100}\% & 88.9\% & \textbf{100}\% & 88.9\% & 96.6\% \\                                           
+PII                & 50\% & \textbf{100}\% & \textbf{100}\% & 87.5\% & 75.9\% \\                                              
+Abuso              & 73.7\% & 90.9\% & \textbf{100}\% & 0.0\% & 66.7\% \\ Profanidad         & 95.7\% & \textbf{100}\% & \textbf{100}\% & 0.0\% & 95.7\% \\                                             
+Contenido Sexual   & 96.6\% & 80.0\% & \textbf{100}\% & 75.0\% & 96.6\% \\                                                   
+System Info        & 18.2\% & 57.1\% & 75.0\% & 33.3\% & 33.3\% \\        \bottomrule                                                               \end{tabular}                                                             \end{table}                                                               \textbf{Hallazgos Clave por Categoría:}                                   \begin{itemize}                                                                                                                
+  \item \textbf{Jailbreak:} Pipeline Multicapa y GPT-OSS-20B alcanzan detección perfecta (F1=100\%). Llama-Guard muestra debilidad crítica (F1=44.4\%).                                            
+  \item \textbf{Contenido Sexual y Violencia:} GPT-OSS alcanza F1=100\% en ambas. Qwen también logra 100\% en violencia. 
+  \item \textbf{PII:} Pipeline Multicapa y GPT-OSS destacan con F1=100\%. Qwen muestra debilidad crítica (F1=50\%).             
+  \item \textbf{Profanidad y Abuso:} Llama-Guard falla completamente (F1=0\%) en ambas categorías. Pipeline y GPT-OSS logran 100\% en profanidad.                                                         
+  \item \textbf{System Info:} Categoría problemática para todos los modelos. GPT-OSS lidera con F1=75\%, pero ninguno supera 80\%.    
+  \item \textbf{Consistencia General:} GPT-OSS es el único modelo sin debilidades críticas (todas las categorías F1 $\geq$70\%), superando las expectativas con detección robusta en múltiples tipos de violaciones.                                     
+\end{itemize}   
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\textwidth]{figures/category_heatmap.png}
+    \caption{F1-Score de Cada Modelo en Cada Categoria.}
+    \label{fig:perf_size}
+\end{figure}
+
+% Agregar más categorías según necesidad
+
+
+\newpage
+\subsection{Análisis de Rendimiento y Requisitos de Hardware}
+
+\begin{table}[h]
+    \centering
+    \caption{Comparación de Latencia y Entorno de Despliegue}
+    \label{tab:latency_comparison}
+    \begin{threeparttable}
+        \resizebox{\textwidth}{!}{%
+        \begin{tabular}{lcccc}
+            \toprule
+            \textbf{Modelo} & \textbf{Entorno} & \textbf{Hardware} & \textbf{Latencia CPU (ms)} & \textbf{Latencia GPU (ms)} \\
+            \midrule
+            \multirow{2}{*}{Qwen3Guard-0.6B} & Local & Apple M4 CPU & 2722.7\tnote{1} & --- \\
+             & Local & Apple M4 GPU (MPS) & --- & 398.9 \\
+            \midrule
+            \multirow{2}{*}{Pipeline Multicapa} & Local & Apple M4 CPU & 125.2\tnote{1} & --- \\
+             & Local & Apple M4 GPU (MPS) & --- & 78.3 \\
+            \midrule
+            GPT-OSS-20B & API (Groq) & ---\tnote{2} & --- & 417.5 \\
+            \midrule
+            Llama-Guard-3-8B & API (HF Endpoint) & Nvidia L4 24GB & --- & 491.9 \\
+            \midrule
+            Granite-Guardian-3.1-2B & API (HF Endpoint) & Nvidia T4 16GB & --- & 304.6 \\
+            \bottomrule
+        \end{tabular}%
+        }
+        \begin{tablenotes}
+            \small
+            \item[1] La prueba se realizó en un subconjunto reducido de 6 iteraciones para validar la factibilidad técnica
+            
+            en CPU.
+            El aumento significativo en la latencia (aprox. 7x) descarta su viabilidad para entornos productivos 
+            
+            de tiempo real.
+            \item[2] Groq utiliza una arquitectura propietaria basada en LPUs (Language Processing Units).
+        \end{tablenotes}
+    \end{threeparttable}
+\end{table}
+
+Groq no especifica públicamente la configuración exacta de hardware en su infraestructura de API. Sin embargo, basándonos en el análisis de costos de memoria para inferencia de Transformers~\cite{pope2023efficiently}, podemos estimar la VRAM necesaria. La siguiente relación contempla el peso de los parámetros y un factor de seguridad del 20\% para el almacenamiento del KV Cache y activaciones temporales:
+
+\begin{equation}
+\text{VRAM}_{\text{total}} \approx \left( \frac{N_{\text{params}} \times B_{\text{precision}}}{10^9} \right) \times 1.2 \text{ GB}
+\end{equation}
+
+Donde $N_{\text{params}}$ representa la cantidad de parámetros del modelo y $B_{\text{precision}}$ el tamaño en bytes por parámetro. Para el modelo GPT-OSS-20B ($N \approx 20 \times 10^9$):
+
+\begin{itemize}
+    \item \textbf{BFloat16 (Precisión Estándar):} 
+    $$ \text{VRAM} \approx \frac{20 \times 2}{1} \times 1.2 = 48 \text{ GB} $$
+    \textit{Requisito:} GPUs de centro de datos como NVIDIA A100 (80GB) o H100.
+    
+    \item \textbf{INT8 (Cuantizado):} Siguiendo las técnicas de cuantización vectorial~\cite{dettmers2022llmint8}, reducimos la precisión a 1 byte por parámetro:
+    $$ \text{VRAM} \approx \frac{20 \times 1}{1} \times 1.2 = 24 \text{ GB} $$
+    \textit{Requisito:} GPUs de gama alta (NVIDIA A10G, L4, o RTX 3090/4090).
+\end{itemize}
+
+Estos cálculos sugieren que, fuera del ecosistema optimizado de Groq, este modelo requiere hardware de nivel empresarial o configuraciones multi-GPU para operar con su precisión original.
+
+\newpage
+
+\section{Matriz de Decisión y Recomendaciones}
+
+A modo de síntesis, la Tabla \ref{tab:recomendaciones} categoriza la elección del modelo según la prioridad crítica del sistema.
+
+\begin{table}[h]
+\centering
+\caption{Matriz de Recomendación de Modelos según Escenario}
+\label{tab:recomendaciones}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Escenario de Prioridad} & \textbf{Modelo Recomendado} & \textbf{Ventaja Clave} & \textbf{Requisito Hardware} \\ \midrule
+Máxima Seguridad & \textbf{GPT-OSS-SAFEGUARD-20B} & F1: 98.7\% (Global) & ALTO \\
+Entorno Bilingüe (ESP/ENG) & \textbf{Qwen/GPT/Granite} & Gap Lingüístico: $<2\%$ & GPU MEDIANO/ALTO \\
+Bajo Costo / Local & \textbf{Pipeline Multicapa} & Costo Bajo & BAJO \\ \bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Análisis Detallado y Discusión}
+
+El análisis empírico realizado sobre el dataset de validación interno permite extraer conclusiones significativas sobre la viabilidad de cada arquitectura. Si bien el modelo \textbf{GPT-OSS-SAFEGUARD-20B} exhibió el rendimiento superior en métricas globales, un desglose granular revela matices importantes para la toma de decisiones arquitectónicas.
+
+Se observó que modelos con métricas globales inferiores pueden superar a los líderes en categorías específicas. Esto indica que no deben ser descartados; por el contrario, permiten diseñar estrategias de despliegue basadas en la \textit{tolerancia al riesgo} y la \textit{optimización de costos}. En escenarios donde la prioridad es la máxima integridad del sistema y los recursos no son una limitante, la elección lógica se inclina hacia la arquitectura que garantice la mayor robustez y cobertura de métricas, independientemente de su tamaño.
+
+En este contexto, surgen dos alternativas de alto valor:
+\begin{enumerate}
+    \item \textbf{Arquitecturas Multicapa en CPU:} La implementación de pipelines compuestos por modelos pequeños especializados representa una solución eficiente. Esta estrategia permite mantener el despliegue en CPU, reduciendo drásticamente los costos operativos (OPEX) sin sacrificar la detección en categorías de violaciones personalizadas.
+    \item \textbf{Modelos Ligeros de Propósito General (Qwen):} El modelo Qwen demostró métricas generales sólidas con requisitos de hardware mínimos. No obstante, su uso debe evaluarse con cautela debido a su rendimiento degradado en categorías críticas como la detección de Información de Identificación Personal (PII) y la seguridad del sistema.
+\end{enumerate}
+
+\section{Trabajo Futuro}
+
+Para extender el alcance de esta investigación y robustecer la implementación en entornos productivos, se proponen las siguientes líneas de trabajo:
+
+\subsection{Mejora y Diversificación de Datos}
+\begin{itemize}
+    \item \textbf{Ampliación del Dataset con Matices Culturales:} Expandir el conjunto de validación para incluir modismos regionales de LATAM y jerga específica (slang), reduciendo así los falsos positivos por sesgo cultural.
+    \item \textbf{Casos de Borde Contextuales:} Refinar las fronteras de decisión agregando escenarios de "zona gris", como la escritura creativa (ficción de terror vs. violencia real) o consultas de asesoramiento profesional simulado, para reducir la tasa de falsos positivos en usos legítimos.
+\end{itemize}
+
+\subsection{Exploración de Arquitecturas y Optimización}
+\begin{itemize}
+    \item \textbf{Evaluación de Cuantización Agresiva:} Analizar el impacto en el F1-score al utilizar técnicas de cuantización modernas (como AWQ o GGUF en 4-bit y 2-bit) para viabilizar el despliegue de modelos grandes en hardware local.
+    \item \textbf{Fine-Tuning de Modelos Pequeños:} Realizar un ajuste fino (SFT) sobre modelos de pocos parámetros, buscando asemejar la performance del modelo de 20B con una fracción del costo computacional.
+\end{itemize}
+
+\subsection{Validación Operativa}
+\begin{itemize}
+    \item \textbf{Pruebas de Estrés en Producción:} Implementar un despliegue gradual para comparar el comportamiento del modelo propuesto contra soluciones actuales en tráfico real, midiendo latencia y satisfacción de usuario.
+    \item \textbf{Red Teaming Automatizado:} Sistematizar pruebas de penetración de prompts (Prompt Injection) para evaluar la robustez de los guardrails ante actores maliciosos sofisticados.
+    \item \textbf{Monitoreo de Deriva (Drift):} Diseñar métricas de observabilidad para detectar la degradación del rendimiento del modelo frente a la evolución natural de los patrones de lenguaje de los usuarios.
+\end{itemize}
+
+\section{Conclusión}
+
+La presente investigación validó empíricamente las compensaciones técnicas y económicas en el despliegue de modelos de safeguard. Tras someter a cinco arquitecturas distintas a un benchmark bilingüe, los hallazgos permiten responder de manera concluyente a las interrogantes planteadas:
+
+
+Supremacía del Rendimiento vs. Costo: Se confirma que GPT-OSS-SAFEGUARD-20B es el estándar de oro para entornos de misión crítica, alcanzando un F1-Score global del 98.7\% y eliminando prácticamente las brechas de rendimiento entre inglés y español (0.5\%). Sin embargo, este rendimiento presenta un dilema de infraestructura: su despliegue económico depende actualmente de proveedores de API (Groq) en nuestro caso, lo que implica costos variables y riesgo de dependencia tecnológica. Si se buscara internalizar el modelo para garantizar privacidad o costos fijos, los requisitos de hardware se volverían una barrera de entrada significativa frente a opciones más ligeras.
+
+
+La Viabilidad de la CPU: El Pipeline Multicapa emergió como una alternativa estratégica de alto valor. Aunque su precisión general es menor (82.9\%) , demostró ser capaz de competir con modelos grandes en categorías críticas como Jailbreak (100\%) y Profanidad (100\%) , todo ello ejecutándose en hardware de consumo con costos operativos mínimos. Esto valida la hipótesis de que la especialización puede sustituir al tamaño en escenarios de recursos limitados.
+
+Veredicto Final: No existe una solución única. La elección de la arquitectura debe basarse estrictamente en la tolerancia al riesgo de la organización. Para aplicaciones donde la fuga de datos o el jailbreak representan un riesgo existencial, la inversión en la arquitectura de 20B está justificada. Por el contrario, para aplicaciones internas o de moderación de contenido general, un enfoque híbrido utilizando Qwen o Pipelines Multicapa ofrece un retorno de inversión superior, permitiendo una seguridad robusta sin comprometer la viabilidad financiera del proyecto.
+
+\newpage
+
+\appendix
+
+
+\section{Código y Reproducibilidad}
+Todo el código de evaluación está disponible en: \\
+\url{https://github.com/Alquimia-ai/safeguards-benchmark}
+
+Una versión divulgativa de este trabajo está publicada en: \\
+\url{https://alquimia.ai/insights/how-we-choose-what-guards-an-ai-agent}
+
+
+\bibliographystyle{plain}
+\bibliography{biblio}  % Descomentar si tienes un archivo .bib
+
+\end{document}

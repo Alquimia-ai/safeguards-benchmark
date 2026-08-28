@@ -8,6 +8,8 @@ This repository contains the notebooks, dataset and results behind the paper
 *Análisis Empírico de Trade-offs en Modelos de Moderación para LLMs: Rendimiento,
 Eficiencia y Equidad Multilingüe* (Axel Fritz, Alquimia AI).
 
+The paper itself lives in [`paper/SG2.pdf`](paper/SG2.pdf), with its LaTeX source alongside it.
+
 A summarized write-up is published at
 [How We Choose What Guards an AI Agent](https://alquimia.ai/insights/how-we-choose-what-guards-an-ai-agent).
 
@@ -36,6 +38,7 @@ data/                            Test cases (185, EN/ES, 14 categories)
 results/                         Pickled per-model results
 figures/                         Figures used in the paper
 docs/                            Extended notes and evaluation report
+paper/                           Paper (PDF and LaTeX source)
 ```
 
 ## Running
